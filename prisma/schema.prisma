@@ -1,0 +1,480 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum MatchStatus {
+  UPCOMING
+  LIVE
+  FINISHED
+  CANCELLED
+  POSTPONED
+}
+
+enum CouponStatus {
+  OPEN
+  WON
+  LOST
+  PENDING
+}
+
+enum PredictionType {
+  HOME_WIN
+  DRAW
+  AWAY_WIN
+  OVER_2_5
+  UNDER_2_5
+}
+
+enum ItemResult {
+  PENDING
+  WON
+  LOST
+}
+
+enum TransactionType {
+  WIN
+  REFERRAL
+  BONUS
+  DAILY_LOGIN
+  ACHIEVEMENT
+}
+
+enum XPType {
+  COUPON_CREATED
+  COUPON_COPIED_WIN
+  LIKE_RECEIVED
+  COMMENT
+  FOLLOW
+  LOGIN
+  ACHIEVEMENT
+  REFERRAL_SIGNUP
+}
+
+enum NotificationType {
+  COUPON_WON
+  COUPON_LOST
+  NEW_FOLLOWER
+  NEW_LIKE
+  NEW_COMMENT
+  REFERRAL_SIGNUP
+  REFERRAL_EARNING
+  ACHIEVEMENT_UNLOCKED
+  DAILY_BONUS
+  SYSTEM
+}
+
+enum ReportType {
+  USER
+  COMMENT
+  CHAT_MESSAGE
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWED
+  RESOLVED
+  DISMISSED
+}
+
+enum BonusType {
+  EXTRA_COUPON
+  MULTIPLIER
+}
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  username      String    @unique
+  password      String
+  avatar        String?
+  bio           String?
+  referralCode  String    @unique @map("referral_code")
+  referredById  String?   @map("referred_by_id")
+  referredBy    User?     @relation("UserReferrals", fields: [referredById], references: [id])
+  referrals     User[]    @relation("UserReferrals")
+  coins         Float     @default(0)
+  xp            Int       @default(0)
+  level         Int       @default(1)
+  role          Role      @default(USER)
+  isActive      Boolean   @default(true) @map("is_active")
+  isBanned      Boolean   @default(false) @map("is_banned")
+  fcmToken      String?   @map("fcm_token")
+  lastLoginAt   DateTime? @map("last_login_at")
+  loginStreak   Int       @default(0) @map("login_streak")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  deletedAt     DateTime? @map("deleted_at")
+
+  coupons          Coupon[]
+  coinTransactions CoinTransaction[]
+  xpTransactions   XPTransaction[]
+  followers        Follow[]         @relation("Following")
+  following        Follow[]         @relation("Follower")
+  likes            Like[]
+  comments         Comment[]
+  notifications    Notification[]
+  achievements     UserAchievement[]
+  dailyLogins      DailyLogin[]
+  reportsMade      Report[]         @relation("Reporter")
+  reportsReceived  Report[]         @relation("ReportedUser")
+  blockedUsers     Block[]          @relation("Blocker")
+  blockedByUsers   Block[]          @relation("Blocked")
+  favoriteTeams    FavoriteTeam[]
+  favoriteLeagues  FavoriteLeague[]
+  chatMessages     ChatMessage[]
+  refreshTokens    RefreshToken[]
+  bonuses          UserBonus[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("refresh_tokens")
+}
+
+model League {
+  id         String           @id @default(uuid())
+  externalId Int              @unique @map("external_id")
+  name       String
+  country    String?
+  logo       String?
+  season     String?
+  isActive   Boolean          @default(false) @map("is_active")
+  priority   Int              @default(0)
+  matches    Match[]
+  favorites  FavoriteLeague[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("leagues")
+}
+
+model Team {
+  id          String         @id @default(uuid())
+  externalId  Int            @unique @map("external_id")
+  name        String
+  shortName   String?        @map("short_name")
+  logo        String?
+  homeMatches Match[]        @relation("HomeTeam")
+  awayMatches Match[]        @relation("AwayTeam")
+  favorites   FavoriteTeam[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("teams")
+}
+
+model Match {
+  id         String      @id @default(uuid())
+  externalId Int         @unique @map("external_id")
+  leagueId   String      @map("league_id")
+  league     League      @relation(fields: [leagueId], references: [id])
+  homeTeamId String      @map("home_team_id")
+  homeTeam   Team        @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeamId String      @map("away_team_id")
+  awayTeam   Team        @relation("AwayTeam", fields: [awayTeamId], references: [id])
+  homeScore  Int?        @map("home_score")
+  awayScore  Int?        @map("away_score")
+  status     MatchStatus @default(UPCOMING)
+  startTime  DateTime    @map("start_time")
+  odds       Json?
+  stats      Json?
+  minute     Int?
+
+  couponItems  CouponItem[]
+  chatMessages ChatMessage[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("matches")
+}
+
+model Coupon {
+  id                String       @id @default(uuid())
+  userId            String       @map("user_id")
+  user              User         @relation(fields: [userId], references: [id])
+  totalOdds         Float        @map("total_odds")
+  bonusMultiplier   Float        @default(1.0) @map("bonus_multiplier")
+  potentialWinnings Float        @map("potential_winnings")
+  status            CouponStatus @default(OPEN)
+  isPublic          Boolean      @default(true) @map("is_public")
+  copiedFromId      String?      @map("copied_from_id")
+  copiedFrom        Coupon?      @relation("CouponCopies", fields: [copiedFromId], references: [id])
+  copies            Coupon[]     @relation("CouponCopies")
+
+  items    CouponItem[]
+  likes    Like[]
+  comments Comment[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("coupons")
+}
+
+model CouponItem {
+  id         String         @id @default(uuid())
+  couponId   String         @map("coupon_id")
+  coupon     Coupon         @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  matchId    String         @map("match_id")
+  match      Match          @relation(fields: [matchId], references: [id])
+  prediction PredictionType
+  odds       Float
+  result     ItemResult     @default(PENDING)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([couponId, matchId])
+  @@map("coupon_items")
+}
+
+model CoinTransaction {
+  id            String          @id @default(uuid())
+  userId        String          @map("user_id")
+  user          User            @relation(fields: [userId], references: [id])
+  amount        Float
+  type          TransactionType
+  referenceId   String?         @map("reference_id")
+  referenceType String?         @map("reference_type")
+  description   String?
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("coin_transactions")
+}
+
+model XPTransaction {
+  id            String  @id @default(uuid())
+  userId        String  @map("user_id")
+  user          User    @relation(fields: [userId], references: [id])
+  amount        Int
+  type          XPType
+  referenceId   String? @map("reference_id")
+  referenceType String? @map("reference_type")
+  description   String?
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("xp_transactions")
+}
+
+model Follow {
+  id          String @id @default(uuid())
+  followerId  String @map("follower_id")
+  follower    User   @relation("Follower", fields: [followerId], references: [id])
+  followingId String @map("following_id")
+  following   User   @relation("Following", fields: [followingId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([followerId, followingId])
+  @@map("follows")
+}
+
+model Like {
+  id       String @id @default(uuid())
+  userId   String @map("user_id")
+  user     User   @relation(fields: [userId], references: [id])
+  couponId String @map("coupon_id")
+  coupon   Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, couponId])
+  @@map("likes")
+}
+
+model Comment {
+  id       String    @id @default(uuid())
+  userId   String    @map("user_id")
+  user     User      @relation(fields: [userId], references: [id])
+  couponId String    @map("coupon_id")
+  coupon   Coupon    @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  content  String
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  @@map("comments")
+}
+
+model Settings {
+  id          String  @id @default(uuid())
+  key         String  @unique
+  value       String
+  description String?
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}
+
+model Notification {
+  id      String           @id @default(uuid())
+  userId  String           @map("user_id")
+  user    User             @relation(fields: [userId], references: [id])
+  type    NotificationType
+  title   String
+  message String
+  data    Json?
+  isRead  Boolean          @default(false) @map("is_read")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model Achievement {
+  id             String @id @default(uuid())
+  name           String @unique
+  description    String
+  icon           String?
+  conditionType  String @map("condition_type")
+  conditionValue Int    @map("condition_value")
+  xpReward       Int    @default(0) @map("xp_reward")
+  coinReward     Float  @default(0) @map("coin_reward")
+
+  users UserAchievement[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("achievements")
+}
+
+model UserAchievement {
+  id            String      @id @default(uuid())
+  userId        String      @map("user_id")
+  user          User        @relation(fields: [userId], references: [id])
+  achievementId String      @map("achievement_id")
+  achievement   Achievement @relation(fields: [achievementId], references: [id])
+
+  unlockedAt DateTime @default(now()) @map("unlocked_at")
+
+  @@unique([userId, achievementId])
+  @@map("user_achievements")
+}
+
+model DailyLogin {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  user        User     @relation(fields: [userId], references: [id])
+  date        DateTime @db.Date
+  streakCount Int      @map("streak_count")
+  coinsEarned Float    @default(0) @map("coins_earned")
+  xpEarned    Int      @default(0) @map("xp_earned")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, date])
+  @@map("daily_logins")
+}
+
+model Report {
+  id             String       @id @default(uuid())
+  reporterId     String       @map("reporter_id")
+  reporter       User         @relation("Reporter", fields: [reporterId], references: [id])
+  reportedUserId String       @map("reported_user_id")
+  reportedUser   User         @relation("ReportedUser", fields: [reportedUserId], references: [id])
+  type           ReportType
+  referenceId    String?      @map("reference_id")
+  reason         String
+  status         ReportStatus @default(PENDING)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("reports")
+}
+
+model Block {
+  id        String @id @default(uuid())
+  blockerId String @map("blocker_id")
+  blocker   User   @relation("Blocker", fields: [blockerId], references: [id])
+  blockedId String @map("blocked_id")
+  blocked   User   @relation("Blocked", fields: [blockedId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([blockerId, blockedId])
+  @@map("blocks")
+}
+
+model FavoriteTeam {
+  id     String @id @default(uuid())
+  userId String @map("user_id")
+  user   User   @relation(fields: [userId], references: [id])
+  teamId String @map("team_id")
+  team   Team   @relation(fields: [teamId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, teamId])
+  @@map("favorite_teams")
+}
+
+model FavoriteLeague {
+  id       String @id @default(uuid())
+  userId   String @map("user_id")
+  user     User   @relation(fields: [userId], references: [id])
+  leagueId String @map("league_id")
+  league   League @relation(fields: [leagueId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, leagueId])
+  @@map("favorite_leagues")
+}
+
+model ChatMessage {
+  id      String    @id @default(uuid())
+  matchId String    @map("match_id")
+  match   Match     @relation(fields: [matchId], references: [id])
+  userId  String    @map("user_id")
+  user    User      @relation(fields: [userId], references: [id])
+  message String
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  @@index([matchId])
+  @@map("chat_messages")
+}
+
+model UserBonus {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  user      User      @relation(fields: [userId], references: [id])
+  type      BonusType
+  value     Float
+  isUsed    Boolean   @default(false) @map("is_used")
+  expiresAt DateTime? @map("expires_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("user_bonuses")
+}
